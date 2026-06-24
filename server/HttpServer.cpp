@@ -1,6 +1,7 @@
 #include "HttpServer.h"
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN

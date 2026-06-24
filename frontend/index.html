@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OOP Online Judge</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <div class="container text-center mt-lg">
+        <p class="text-muted">Loading...</p>
+    </div>
+    <script>
+        (function() {
+            var cookies = document.cookie.split(';');
+            var session = null;
+            for (var i = 0; i < cookies.length; i++) {
+                var c = cookies[i].trim();
+                if (c.indexOf('session=') === 0) {
+                    session = c.substring(8);
+                    break;
+                }
+            }
+            if (!session) {
+                window.location.href = '/login.html';
+                return;
+            }
+            fetch('/api/user/profile', { credentials: 'include' })
+                .then(function(r) {
+                    if (r.ok) window.location.href = '/dashboard.html';
+                    else {
+                        document.cookie = 'session=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;';
+                        window.location.href = '/login.html';
+                    }
+                })
+                .catch(function() { window.location.href = '/login.html'; });
+        })();
+    </script>
+</body>
+</html>

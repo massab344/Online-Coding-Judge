@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Contest Complete - OOP Online Judge</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <div id="navbar"></div>
+
+    <div class="container" style="max-width:800px">
+        <h1>Contest Complete</h1>
+
+        <!-- Score Summary -->
+        <div class="card mb-lg text-center">
+            <p class="text-muted">Total Score</p>
+            <div class="score-big" id="totalScore">0</div>
+            <p class="mt-sm text-muted">
+                Solved <strong id="solvedCount">0</strong> of <strong id="totalCount">0</strong> problems
+                in <span id="elapsedTime">-</span>
+            </p>
+        </div>
+
+        <!-- Per-Problem Breakdown -->
+        <div class="card mb-lg">
+            <h3>Per-Problem Breakdown</h3>
+            <div class="table-wrap mt-sm">
+                <table>
+                    <thead>
+                        <tr><th>ID</th><th>Title</th><th>Solved</th><th>Wrong</th><th>Score</th></tr>
+                    </thead>
+                    <tbody id="breakdownBody">
+                        <tr><td colspan="5" class="text-muted text-center">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Keep / Discard -->
+        <div class="card" id="decisionCard">
+            <h3>Save your code?</h3>
+            <p class="text-muted mt-sm">
+                <strong>Keep:</strong> Stores your solutions in "My Solutions" for future reference.<br>
+                <strong>Discard:</strong> Permanently deletes the contest directory and result.
+            </p>
+            <div class="flex gap-sm mt-md">
+                <button class="btn btn-success" onclick="keepCode()">Keep Code</button>
+                <button class="btn btn-danger" onclick="discardCode()">Discard</button>
+            </div>
+        </div>
+
+        <!-- Already decided (history view) -->
+        <div id="backBtn" style="display:none" class="mt-lg">
+            <button class="btn btn-secondary" onclick="window.location.href='/dashboard.html'">Back to Dashboard</button>
+        </div>
+    </div>
+
+    <!-- Delete Account Modal -->
+    <div class="modal-overlay" id="deleteModal">
+        <div class="modal">
+            <div id="deleteStep1">
+                <h2>Delete Account</h2>
+                <p class="text-muted mb-md">Enter your password to start deletion.</p>
+                <div class="field"><label for="deletePassword">Password</label><input type="password" id="deletePassword"></div>
+                <div class="flex gap-sm"><button class="btn btn-danger" onclick="submitDeleteRequest()">Continue</button><button class="btn btn-secondary" onclick="closeDeleteModal()">Cancel</button></div>
+            </div>
+            <div id="deleteStep2" style="display:none">
+                <h2>Confirm Deletion</h2>
+                <p class="text-muted mb-md">Type DELETE and re-enter password.</p>
+                <div class="field"><label for="deleteConfirmText">Type DELETE</label><input type="text" id="deleteConfirmText"></div>
+                <div class="field"><label for="deletePassword2">Password</label><input type="password" id="deletePassword2"></div>
+                <div class="flex gap-sm"><button class="btn btn-danger" onclick="submitDeleteConfirm()">Delete Forever</button><button class="btn btn-secondary" onclick="closeDeleteModal()">Cancel</button></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/app.js"></script>
+    <script>
+        var contestSessionId = '';
+
+        document.addEventListener('DOMContentLoaded', async function() {
+            var ok = await ensureLoggedIn();
+            if (!ok) return;
+            renderNavbar();
+
+            var params = new URLSearchParams(window.location.search);
+            contestSessionId = params.get('session_id') || '';
+            loadResult();
+        });
+
+        async function loadResult() {
+            var result = null;
+            var fromHistory = false;
+
+            // Try sessionStorage first (from immediate redirect)
+            try {
+                var stored = sessionStorage.getItem('contest_result');
+                if (stored) {
+                    result = JSON.parse(stored);
+                    sessionStorage.removeItem('contest_result');
+                }
+            } catch(e) {}
+
+            // Fallback: fetch from history
+            if (!result) {
+                fromHistory = true;
+                try {
+                    var history = await fetchApi('GET', '/api/contest/history');
+                    var sessions = history.history || history.sessions || [];
+                    for (var i = 0; i < sessions.length; i++) {
+                        if (sessions[i].session_id === contestSessionId) {
+                            result = sessions[i];
+                            break;
+                        }
+                    }
+                } catch(e) {}
+            }
+
+            if (!result) {
+                showToast('Contest result not found', 'error');
+                return;
+            }
+
+            // If viewing from history, hide keep/discard (already processed)
+            if (fromHistory) {
+                document.getElementById('decisionCard').style.display = 'none';
+                document.getElementById('backBtn').style.display = 'block';
+            }
+
+            document.getElementById('totalScore').textContent = result.total_score || result.score || 0;
+            document.getElementById('solvedCount').textContent = result.problems_solved || result.solved || 0;
+            document.getElementById('totalCount').textContent = result.problem_count || result.total || 0;
+            document.getElementById('elapsedTime').textContent = (result.minutes_elapsed || 0) + ' minutes';
+
+            // Breakdown table
+            var problems = result.per_problem || result.problems || [];
+            if (problems.length === 0) {
+                document.getElementById('breakdownBody').innerHTML =
+                    '<tr><td colspan="5" class="text-muted text-center">No details available.</td></tr>';
+                return;
+            }
+
+            var html = '';
+            for (var i = 0; i < problems.length; i++) {
+                var p = problems[i];
+                var idStr = '' + (p.problem_id || p.id || 0);
+                while (idStr.length < 3) idStr = '0' + idStr;
+                var solvedIcon = p.solved ? '&#10003;' : '-';
+                html += '<tr>';
+                html += '<td>' + idStr + '</td>';
+                html += '<td>' + (p.title || 'Problem ' + idStr) + '</td>';
+                html += '<td>' + solvedIcon + '</td>';
+                html += '<td>' + (p.wrong || p.wrong_attempts || 0) + '</td>';
+                html += '<td><strong>' + (p.score || 0) + '</strong></td>';
+                html += '</tr>';
+            }
+            document.getElementById('breakdownBody').innerHTML = html;
+        }
+
+        async function keepCode() {
+            try {
+                await fetchApi('POST', '/api/contest/keep', { session_id: contestSessionId });
+                showToast('Code saved!', 'success');
+                setTimeout(function() { window.location.href = '/dashboard.html'; }, 1000);
+            } catch(e) {
+                showToast(e.message || 'Failed to keep', 'error');
+            }
+        }
+
+        async function discardCode() {
+            if (!confirm('Are you sure? This deletes the score record too.')) return;
+            try {
+                await fetchApi('POST', '/api/contest/discard', { session_id: contestSessionId });
+                showToast('Contest discarded', 'info');
+                setTimeout(function() { window.location.href = '/dashboard.html'; }, 1000);
+            } catch(e) {
+                showToast(e.message || 'Failed to discard', 'error');
+            }
+        }
+    </script>
+</body>
+</html>

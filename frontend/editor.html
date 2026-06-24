@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Editor - OOP Online Judge</title>
+    <link rel="stylesheet" href="/style.css">
+    <style>
+        .code-editor-wrap {
+            position: relative;
+        }
+        .code-editor-wrap .code-highlight {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            padding: var(--space-md);
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            line-height: 1.5;
+            white-space: pre;
+            overflow: auto;
+            pointer-events: none;
+            color: var(--color-text);
+            margin: 0;
+        }
+        .code-editor-wrap .code-textarea {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%;
+            height: 100%;
+            color: transparent;
+            caret-color: var(--color-text);
+            background: transparent;
+            z-index: 2;
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            line-height: 1.5;
+            padding: var(--space-md);
+            border: none;
+            outline: none;
+            resize: none;
+            tab-size: 4;
+            white-space: pre;
+            overflow: auto;
+        }
+        .code-area { background: #050510; }
+        .hl-keyword { color: #00d4ff; font-weight: 700; }
+        .hl-string { color: #00ff88; }
+        .hl-comment { color: #4a5578; font-style: italic; }
+        .hl-number { color: #ffaa00; }
+    </style>
+</head>
+<body style="position:fixed;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;overflow:hidden">
+    <div id="navbar"></div>
+
+    <div class="editor-layout" style="flex:1;min-height:0">
+        <!-- Problem Panel (left) -->
+        <div class="problem-panel" id="problemPanel">
+            <h2 id="probTitle">Loading...</h2>
+            <span class="diff-pill" id="probDiff"></span>
+            <div class="mt-md">
+                <h3>Description</h3>
+                <div class="problem-desc" id="probDesc"></div>
+            </div>
+            <div class="mt-md">
+                <h3>Function Signature</h3>
+                <div class="func-sig" id="probSig"></div>
+            </div>
+            <p class="text-muted mt-md" id="probTests"></p>
+        </div>
+
+        <!-- Editor Panel (right) -->
+        <div class="editor-panel">
+            <!-- Tabs + Timer bar -->
+            <div class="editor-tabs" id="editorTabs">
+                <div id="problemTabs" style="display:flex;gap:var(--space-xs);flex:1"></div>
+                <div class="timer" id="timerDisplay" style="display:none">00:00:00</div>
+            </div>
+
+            <!-- Code Area -->
+            <div class="code-area" id="codeAreaContainer" style="flex:1;display:flex;overflow:hidden">
+                <div class="line-numbers" id="lineNums">1</div>
+                <div class="code-editor-wrap" style="flex:1;position:relative;overflow:hidden">
+                    <pre class="code-highlight" id="codeHighlight"></pre>
+                    <textarea class="code-textarea" id="codeTextarea" spellcheck="false"></textarea>
+                </div>
+            </div>
+
+            <!-- Actions -->
+            <div class="editor-actions">
+                <button class="btn btn-primary" id="btnSubmit" onclick="submitCode()">Submit</button>
+                <button class="btn btn-secondary" id="btnSave" onclick="saveCode()" style="display:none">Save</button>
+                <span class="text-muted" id="statusText" style="margin-left:auto;font-size:0.85rem"></span>
+            </div>
+
+            <!-- Verdict Panel -->
+            <div class="verdict-panel" id="verdictPanel" style="display:none">
+                <div class="flex items-center gap-sm">
+                    <span class="verdict" id="verdictBadge"></span>
+                    <span class="text-muted" id="verdictInfo"></span>
+                </div>
+                <pre class="mt-sm text-muted" id="verdictDetails" style="font-size:0.8rem;white-space:pre-wrap"></pre>
+            </div>
+        </div>
+    </div>
+
+    <script src="/app.js"></script>
+    <script src="/timer.js"></script>
+    <script src="/editor.js"></script>
+    <script>
+        var isPractice = false;
+        var contestProblems = [];
+        var currentIndex = 0;
+        var sessionId = '';
+        var editor = null;
+        var timerHandle = null;
+        var autoSaveInterval = null;
+        var lastSavedCode = '';
+
+        document.addEventListener('DOMContentLoaded', async function() {
+            var ok = await ensureLoggedIn();
+            if (!ok) return;
+            renderNavbar();
+            // Fix editor height to actual viewport
+            function fixEditorHeight() {
+                var nav = document.getElementById('navbar');
+                var layout = document.querySelector('.editor-layout');
+                if (nav && layout) {
+                    layout.style.height = (window.innerHeight - nav.offsetHeight) + 'px';
+                }
+            }
+            setTimeout(fixEditorHeight, 50);
+            window.addEventListener('resize', fixEditorHeight);
+
+            var params = new URLSearchParams(window.location.search);
+            isPractice = params.get('practice') === '1';
+
+            editor = attachEditor('codeTextarea', {});
+
+            if (isPractice) {
+                var pid = parseInt(params.get('problem_id'));
+                await loadPracticeMode(pid);
+            } else {
+                await loadContestMode(params);
+            }
+        });
+
+        async function loadPracticeMode(problemId) {
+            document.getElementById('btnSave').style.display = 'none';
+            document.getElementById('problemTabs').innerHTML = '<span class="text-muted" style="padding:var(--space-xs) var(--space-md)">Practice Mode</span>';
+
+            try {
+                var data = await fetchApi('GET', '/api/problems/' + problemId);
+                showProblem(data);
+                var starter = (data.function_signature || 'int solve()') + ' {\n    // Your code here\n    \n}';
+                editor.setValue(starter);
+                lastSavedCode = starter;
+                contestProblems = [data];
+                currentIndex = 0;
+            } catch(e) {
+                showToast('Could not load problem', 'error');
+            }
+        }
+
+        async function loadContestMode(params) {
+            document.getElementById('btnSave').style.display = 'inline-flex';
+            document.getElementById('timerDisplay').style.display = 'block';
+
+            try {
+                var timeData = await fetchApi('GET', '/api/contest/time');
+                sessionId = timeData.session_id || '';
+                var secs = timeData.remaining_seconds || 0;
+                if (secs <= 0) {
+                    showToast('Contest time expired', 'error');
+                    setTimeout(function() { window.location.href = '/dashboard.html'; }, 1500);
+                    return;
+                }
+                timerHandle = startTimer('timerDisplay', secs, onTimerZero);
+            } catch(e) {
+                showToast('No active contest', 'error');
+                setTimeout(function() { window.location.href = '/dashboard.html'; }, 1500);
+                return;
+            }
+
+            try {
+                var cdata = await fetchApi('GET', '/api/contest/problems');
+                contestProblems = cdata.problems || [];
+                sessionId = cdata.session_id || sessionId;
+                renderTabs();
+
+                var idx = parseInt(params.get('problem_index')) || 0;
+                switchProblem(idx);
+            } catch(e) {
+                showToast('Could not load contest problems', 'error');
+            }
+
+            // Auto-save every 30s
+            autoSaveInterval = setInterval(function() {
+                if (editor.getValue() !== lastSavedCode) {
+                    saveCode(true);
+                }
+            }, 30000);
+
+            // Save on page leave
+            window.addEventListener('beforeunload', function() {
+                if (editor.getValue() !== lastSavedCode) {
+                    var body = JSON.stringify({
+                        problem_id: contestProblems[currentIndex].id,
+                        code: editor.getValue()
+                    });
+                    var blob = new Blob([body], {type: 'application/json'});
+                    navigator.sendBeacon('/api/contest/save', blob);
+                }
+            });
+        }
+
+        function renderTabs() {
+            var html = '';
+            for (var i = 0; i < contestProblems.length; i++) {
+                var p = contestProblems[i];
+                var idStr = '' + p.id;
+                while (idStr.length < 3) idStr = '0' + idStr;
+                var cls = 'editor-tab';
+                if (i === currentIndex) cls += ' active';
+                if (p.solved) cls += ' solved';
+                html += '<button class="' + cls + '" onclick="switchProblem(' + i + ')">P' + idStr + '</button>';
+            }
+            document.getElementById('problemTabs').innerHTML = html;
+        }
+
+        async function switchProblem(index) {
+            // Save current before switching
+            if (!isPractice && contestProblems.length > 0 && editor.getValue() !== lastSavedCode) {
+                await saveCode(true);
+            }
+
+            currentIndex = index;
+            var p = contestProblems[index];
+            showProblem(p);
+
+            // Load saved code or starter
+            var code = p.current_code || '';
+            if (!code) {
+                code = (p.function_signature || 'int solve()') + ' {\n    // Your code here\n    \n}';
+            }
+            editor.setValue(code);
+            lastSavedCode = code;
+            renderTabs();
+
+            // Update URL
+            var url = new URL(window.location);
+            url.searchParams.set('problem_index', index);
+            history.replaceState(null, '', url);
+        }
+
+        function showProblem(p) {
+            document.getElementById('probTitle').textContent = p.title || 'Problem';
+            var diffLabels = ['', 'Easy', 'Beginner', 'Medium', 'Hard', 'Expert'];
+            var diffEl = document.getElementById('probDiff');
+            diffEl.textContent = diffLabels[p.difficulty] || '';
+            diffEl.className = 'diff-pill diff-' + (p.difficulty || 1);
+            document.getElementById('probDesc').textContent = p.description || '';
+            document.getElementById('probSig').textContent = p.function_signature || '';
+            document.getElementById('probTests').textContent = 'Test cases: ' + (p.test_count || p.num_tests || '?');
+        }
+
+        async function submitCode() {
+            var btn = document.getElementById('btnSubmit');
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner"></span> Judging...';
+            document.getElementById('verdictPanel').style.display = 'none';
+
+            var problem = contestProblems[currentIndex];
+            var code = editor.getValue();
+            var endpoint, body;
+
+            if (isPractice) {
+                endpoint = '/api/practice/submit';
+                body = { problem_id: problem.id, code: code };
+            } else {
+                endpoint = '/api/contest/submit';
+                body = { problem_id: problem.id, code: code };
+            }
+
+            try {
+                var result = await fetchApi('POST', endpoint, body);
+                showVerdict(result);
+                if (result.verdict === 'AC') {
+                    problem.solved = true;
+                    renderTabs();
+                    if (!isPractice && result.all_solved) {
+                        showToast('All problems solved!', 'success');
+                    }
+                }
+            } catch(e) {
+                showToast(e.message || 'Submission failed', 'error');
+            }
+
+            btn.disabled = false;
+            btn.textContent = 'Submit';
+        }
+
+        function showVerdict(result) {
+            var panel = document.getElementById('verdictPanel');
+            panel.style.display = 'block';
+
+            var badge = document.getElementById('verdictBadge');
+            var verdict = (result.verdict || 'UNKNOWN').toUpperCase();
+            badge.textContent = verdict;
+            badge.className = 'verdict verdict-' + verdict.toLowerCase();
+
+            var info = document.getElementById('verdictInfo');
+            info.textContent = result.attempt_number ? 'Attempt #' + result.attempt_number : '';
+
+            var details = document.getElementById('verdictDetails');
+            if (result.failed_test) {
+                var ft = result.failed_test;
+                details.textContent = 'Input: ' + (ft.input || '') + '\nExpected: ' + (ft.expected || '') + '\nActual: ' + (ft.actual || '');
+                details.style.display = 'block';
+            } else if (result.compiler_output) {
+                details.textContent = result.compiler_output;
+                details.style.display = 'block';
+            } else {
+                details.style.display = 'none';
+            }
+        }
+
+        async function saveCode(silent) {
+            var problem = contestProblems[currentIndex];
+            var code = editor.getValue();
+
+            try {
+                await fetchApi('POST', '/api/contest/save', {
+                    problem_id: problem.id,
+                    code: code
+                });
+                lastSavedCode = code;
+                if (!silent) showToast('Saved', 'success');
+            } catch(e) {
+                if (!silent) showToast('Save failed', 'error');
+            }
+        }
+
+        async function onTimerZero() {
+            if (autoSaveInterval) clearInterval(autoSaveInterval);
+            showToast('Time is up! Submitting...', 'info');
+            try {
+                var result = await fetchApi('POST', '/api/contest/end');
+                var sid = result.session_id || sessionId;
+                if (result) {
+                    sessionStorage.setItem('contest_result', JSON.stringify(result));
+                }
+                window.location.href = '/post-contest.html?session_id=' + sid;
+            } catch(e) {
+                window.location.href = '/dashboard.html';
+            }
+        }
+    </script>
+</body>
+</html>

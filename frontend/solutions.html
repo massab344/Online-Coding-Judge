@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Solutions - OOP Online Judge</title>
+    <link rel="stylesheet" href="/style.css">
+    <style>
+        .code-view {
+            background: var(--color-bg);
+            border: 1px solid var(--color-border);
+            border-radius: var(--radius-md);
+            padding: var(--space-md);
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            line-height: 1.5;
+            white-space: pre;
+            overflow: auto;
+            max-height: 400px;
+        }
+        .expand-row {
+            background: var(--color-bg-input);
+            cursor: default;
+        }
+        .expand-row td { padding: var(--space-sm) var(--space-lg); }
+        .sub-item {
+            display: inline-block;
+            padding: var(--space-xs) var(--space-sm);
+            margin: var(--space-xs);
+            background: var(--color-bg-hover);
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            font-size: 0.85rem;
+        }
+        .sub-item:hover { background: var(--color-accent); color: var(--color-bg); }
+    </style>
+</head>
+<body>
+    <div id="navbar"></div>
+
+    <div class="container">
+        <h1>My Solutions</h1>
+
+        <div class="tabs">
+            <button class="tab-btn active" id="tabPractice" onclick="switchSolTab('practice')">Practice</button>
+            <button class="tab-btn" id="tabContest" onclick="switchSolTab('contest')">Saved Contests</button>
+        </div>
+
+        <!-- Practice Tab -->
+        <div class="card" id="practiceSection">
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>ID</th><th>Title</th><th>Last Modified</th></tr>
+                    </thead>
+                    <tbody id="practiceBody">
+                        <tr><td colspan="3" class="text-muted text-center">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Contest Tab -->
+        <div class="card" id="contestSection" style="display:none">
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>Date</th><th>Group</th><th>Problems</th><th>Score</th></tr>
+                    </thead>
+                    <tbody id="contestBody">
+                        <tr><td colspan="4" class="text-muted text-center">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Code View Modal -->
+    <div class="modal-overlay" id="codeModal">
+        <div class="modal" style="max-width:700px">
+            <div class="flex justify-between items-center mb-md">
+                <h2 id="codeModalTitle">Solution</h2>
+                <button class="btn btn-secondary" onclick="closeCodeModal()">Close</button>
+            </div>
+            <div class="code-view" id="codeModalContent"></div>
+        </div>
+    </div>
+
+    <!-- Delete Account Modal -->
+    <div class="modal-overlay" id="deleteModal">
+        <div class="modal">
+            <div id="deleteStep1">
+                <h2>Delete Account</h2>
+                <p class="text-muted mb-md">Enter your password to start deletion.</p>
+                <div class="field"><label for="deletePassword">Password</label><input type="password" id="deletePassword"></div>
+                <div class="flex gap-sm"><button class="btn btn-danger" onclick="submitDeleteRequest()">Continue</button><button class="btn btn-secondary" onclick="closeDeleteModal()">Cancel</button></div>
+            </div>
+            <div id="deleteStep2" style="display:none">
+                <h2>Confirm Deletion</h2>
+                <p class="text-muted mb-md">Type DELETE and re-enter password.</p>
+                <div class="field"><label for="deleteConfirmText">Type DELETE</label><input type="text" id="deleteConfirmText"></div>
+                <div class="field"><label for="deletePassword2">Password</label><input type="password" id="deletePassword2"></div>
+                <div class="flex gap-sm"><button class="btn btn-danger" onclick="submitDeleteConfirm()">Delete Forever</button><button class="btn btn-secondary" onclick="closeDeleteModal()">Cancel</button></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/app.js"></script>
+    <script>
+        var allSolutions = [];
+        var savedContests = [];
+
+        document.addEventListener('DOMContentLoaded', async function() {
+            var ok = await ensureLoggedIn();
+            if (!ok) return;
+            renderNavbar();
+            await loadSolutions();
+        });
+
+        async function loadSolutions() {
+            try {
+                var data = await fetchApi('GET', '/api/solutions');
+                var prac = data.practice || [];
+                for (var i = 0; i < prac.length; i++) {
+                    prac[i].type = 'practice';
+                    prac[i].title = prac[i].problem_title || '';
+                    prac[i].modified_epoch = prac[i].last_modified || 0;
+                }
+                allSolutions = prac;
+                savedContests = data.saved_contests || [];
+            } catch(e) { allSolutions = []; savedContests = []; }
+
+            renderPractice();
+            renderContests();
+        }
+
+        function switchSolTab(tab) {
+            document.getElementById('practiceSection').style.display = tab === 'practice' ? 'block' : 'none';
+            document.getElementById('contestSection').style.display = tab === 'contest' ? 'block' : 'none';
+            document.getElementById('tabPractice').classList.toggle('active', tab === 'practice');
+            document.getElementById('tabContest').classList.toggle('active', tab === 'contest');
+        }
+
+        function renderPractice() {
+            var tbody = document.getElementById('practiceBody');
+            var practice = [];
+            for (var i = 0; i < allSolutions.length; i++) {
+                if (allSolutions[i].type === 'practice') practice.push(allSolutions[i]);
+            }
+
+            if (practice.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="3" class="text-muted text-center">No practice solutions yet.</td></tr>';
+                return;
+            }
+
+            var html = '';
+            for (var i = 0; i < practice.length; i++) {
+                var s = practice[i];
+                var idStr = '' + (s.problem_id || 0);
+                while (idStr.length < 3) idStr = '0' + idStr;
+                html += '<tr onclick="viewCode(' + s.problem_id + ')" style="cursor:pointer">';
+                html += '<td>' + idStr + '</td>';
+                html += '<td>' + (s.title || 'Problem ' + idStr) + '</td>';
+                html += '<td>' + formatDate(s.modified_epoch) + '</td>';
+                html += '</tr>';
+            }
+            tbody.innerHTML = html;
+        }
+
+        function renderContests() {
+            var tbody = document.getElementById('contestBody');
+
+            if (savedContests.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" class="text-muted text-center">No saved contests.</td></tr>';
+                return;
+            }
+
+            var html = '';
+            for (var i = 0; i < savedContests.length; i++) {
+                var s = savedContests[i];
+                var pids = s.problem_ids || [];
+                var probStr = '';
+                for (var j = 0; j < pids.length; j++) {
+                    if (j > 0) probStr += ', ';
+                    probStr += 'P' + pids[j];
+                }
+
+                html += '<tr onclick="toggleExpand(' + i + ')" style="cursor:pointer">';
+                html += '<td>' + formatDate(s.kept_at) + '</td>';
+                html += '<td>' + (s.group || '-') + '</td>';
+                html += '<td>' + probStr + '</td>';
+                html += '<td>-</td>';
+                html += '</tr>';
+                html += '<tr class="expand-row" id="expand-' + i + '" style="display:none"><td colspan="4">';
+                for (var j = 0; j < pids.length; j++) {
+                    html += '<span class="sub-item" onclick="event.stopPropagation();viewCode(' + pids[j] + ',\'' + s.session_id + '\')">P' + pids[j] + '</span>';
+                }
+                html += '</td></tr>';
+            }
+            tbody.innerHTML = html;
+        }
+
+        function toggleExpand(idx) {
+            var row = document.getElementById('expand-' + idx);
+            if (row) {
+                row.style.display = row.style.display === 'none' ? 'table-row' : 'none';
+            }
+        }
+
+        async function viewCode(problemId, sessionId) {
+            var url = '/api/solutions/' + problemId;
+            if (sessionId) url += '?session_id=' + sessionId;
+
+            try {
+                var data = await fetchApi('GET', url);
+                document.getElementById('codeModalTitle').textContent = data.title || 'Solution';
+                document.getElementById('codeModalContent').textContent = data.code || '// No code found';
+                document.getElementById('codeModal').classList.add('open');
+            } catch(e) {
+                showToast('Could not load solution', 'error');
+            }
+        }
+
+        function closeCodeModal() {
+            document.getElementById('codeModal').classList.remove('open');
+        }
+
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') closeCodeModal();
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verify Email - OOP Online Judge</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <div class="container-sm">
+        <div class="card">
+            <h1>Verify Your Email</h1>
+            <p class="text-muted mb-lg">Enter the verification code shown in the simulated email below.</p>
+
+            <div class="flex gap-lg" style="flex-wrap:wrap">
+                <!-- Email Preview -->
+                <div style="flex:1;min-width:240px">
+                    <h3>Email Preview</h3>
+                    <div class="email-card">
+                        <p class="text-muted">FROM: noreply@onlinejudge.local</p>
+                        <p class="text-muted">TO: <span id="emailTo">user@example.com</span></p>
+                        <p class="text-muted">SUBJECT: Verify your account</p>
+                        <hr style="border-color:var(--color-border);margin:var(--space-sm) 0">
+                        <p>Hello <span id="emailUser">user</span>,</p>
+                        <p>Your verification code is:</p>
+                        <div class="token" id="emailToken">------</div>
+                    </div>
+                </div>
+
+                <!-- Verify Form -->
+                <div style="flex:1;min-width:200px">
+                    <h3>Enter Code</h3>
+                    <form onsubmit="submitVerify(event)">
+                        <div class="field">
+                            <label for="codeInput">6-digit code</label>
+                            <input type="text" id="codeInput" maxlength="6" inputmode="numeric"
+                                   style="font-size:1.5rem;letter-spacing:4px;text-align:center" autofocus>
+                        </div>
+                        <p class="error-msg" id="verifyError" style="display:none"></p>
+                        <button type="submit" class="btn btn-primary" style="width:100%">Verify</button>
+                    </form>
+                    <button class="btn btn-secondary mt-md" style="width:100%" onclick="showResendInfo()">
+                        Resend Code
+                    </button>
+                    <p class="text-muted mt-sm" id="resendMsg" style="display:none;font-size:0.8rem">
+                        Token already issued; check the email preview above.
+                    </p>
+                </div>
+            </div>
+
+            <p class="text-muted mt-lg text-center" id="expiredMsg" style="display:none">
+                Session expired. <a href="/login.html">Go back to register</a>.
+            </p>
+        </div>
+    </div>
+
+    <script src="/app.js"></script>
+    <script>
+        var verifyUsername = '';
+        var verifyToken = '';
+
+        (function() {
+            var params = new URLSearchParams(window.location.search);
+            var username = params.get('username') || '';
+
+            // Try sessionStorage first
+            var stored = null;
+            try { stored = JSON.parse(sessionStorage.getItem('pending_verification')); } catch(e) {}
+
+            if (stored && stored.username) {
+                verifyUsername = stored.username;
+                verifyToken = stored.token || '';
+                document.getElementById('emailTo').textContent = stored.email || 'user@example.com';
+            } else if (username) {
+                verifyUsername = username;
+                verifyToken = params.get('token') || '';
+            }
+
+            if (!verifyUsername && !verifyToken) {
+                document.getElementById('expiredMsg').style.display = 'block';
+                return;
+            }
+
+            document.getElementById('emailUser').textContent = verifyUsername;
+            if (verifyToken) {
+                document.getElementById('emailToken').textContent = verifyToken;
+            } else {
+                document.getElementById('emailToken').textContent = '(check registration email)';
+            }
+        })();
+
+        function showResendInfo() {
+            document.getElementById('resendMsg').style.display = 'block';
+        }
+
+        async function submitVerify(e) {
+            e.preventDefault();
+            var code = document.getElementById('codeInput').value.trim();
+            if (!code) { showError('verifyError', 'Enter the code'); return; }
+
+            try {
+                await fetchApi('POST', '/api/auth/verify', {
+                    username: verifyUsername,
+                    token: code
+                });
+                sessionStorage.removeItem('pending_verification');
+                window.location.href = '/login.html?verified=1';
+            } catch (err) {
+                if (err.status === 404) {
+                    window.location.href = '/login.html';
+                } else {
+                    showError('verifyError', err.message || 'Wrong code');
+                }
+            }
+        }
+    </script>
+</body>
+</html>

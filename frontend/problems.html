@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Problems - OOP Online Judge</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <div id="navbar"></div>
+
+    <div class="container">
+        <h1>Practice Problems</h1>
+
+        <div class="flex items-center gap-md mb-lg" style="flex-wrap:wrap">
+            <div class="filter-group" id="diffFilter">
+                <button class="filter-btn active" onclick="setFilter(0)">All</button>
+                <button class="filter-btn" onclick="setFilter(1)">1</button>
+                <button class="filter-btn" onclick="setFilter(2)">2</button>
+                <button class="filter-btn" onclick="setFilter(3)">3</button>
+                <button class="filter-btn" onclick="setFilter(4)">4</button>
+                <button class="filter-btn" onclick="setFilter(5)">5</button>
+            </div>
+            <input type="text" class="search-input" id="searchBox" placeholder="Search by title..." oninput="applyFilter()">
+        </div>
+
+        <div class="card">
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>ID</th><th>Title</th><th>Difficulty</th><th>Status</th></tr>
+                    </thead>
+                    <tbody id="problemsBody">
+                        <tr><td colspan="4" class="text-muted text-center">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script src="/app.js"></script>
+    <script>
+        var allProblems = [];
+        var solvedSet = {};
+        var currentFilter = 0;
+
+        document.addEventListener('DOMContentLoaded', async function() {
+            var ok = await ensureLoggedIn();
+            if (!ok) return;
+            renderNavbar();
+            await loadProblems();
+        });
+
+        async function loadProblems() {
+            try {
+                var data = await fetchApi('GET', '/api/problems');
+                allProblems = data.problems || [];
+            } catch(e) {
+                allProblems = [];
+            }
+
+            try {
+                var sols = await fetchApi('GET', '/api/solutions');
+                var list = sols.practice || [];
+                for (var i = 0; i < list.length; i++) {
+                    solvedSet[list[i].problem_id] = true;
+                }
+            } catch(e) {}
+
+            applyFilter();
+        }
+
+        function setFilter(diff) {
+            currentFilter = diff;
+            var btns = document.querySelectorAll('#diffFilter .filter-btn');
+            for (var i = 0; i < btns.length; i++) {
+                btns[i].classList.toggle('active', i === diff);
+            }
+            applyFilter();
+        }
+
+        function applyFilter() {
+            var search = document.getElementById('searchBox').value.toLowerCase();
+            var tbody = document.getElementById('problemsBody');
+            var html = '';
+            var diffLabels = ['', 'Easy', 'Beginner', 'Medium', 'Hard', 'Expert'];
+
+            for (var i = 0; i < allProblems.length; i++) {
+                var p = allProblems[i];
+                if (currentFilter > 0 && p.difficulty !== currentFilter) continue;
+                if (search && p.title.toLowerCase().indexOf(search) === -1) continue;
+
+                var idStr = '' + p.id;
+                while (idStr.length < 3) idStr = '0' + idStr;
+
+                var solved = solvedSet[p.id] ? '&#10003;' : '-';
+                var diffClass = 'diff-pill diff-' + p.difficulty;
+
+                html += '<tr onclick="window.location.href=\'/editor.html?practice=1&problem_id=' + p.id + '\'">';
+                html += '<td>' + idStr + '</td>';
+                html += '<td>' + p.title + '</td>';
+                html += '<td><span class="' + diffClass + '">' + diffLabels[p.difficulty] + '</span></td>';
+                html += '<td>' + solved + '</td>';
+                html += '</tr>';
+            }
+
+            if (!html) {
+                html = '<tr><td colspan="4" class="text-muted text-center">No problems found.</td></tr>';
+            }
+            tbody.innerHTML = html;
+        }
+    </script>
+</body>
+</html>

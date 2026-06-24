@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - OOP Online Judge</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <div id="navbar"></div>
+
+    <div class="container">
+        <!-- Welcome -->
+        <div class="mb-lg">
+            <h1>Welcome, <span id="welcomeUser">...</span></h1>
+            <p class="text-muted"><span id="welcomeEmail"></span></p>
+        </div>
+
+        <!-- Active Contest Banner -->
+        <div class="active-banner" id="activeBanner" style="display:none">
+            <h3>Active Contest</h3>
+            <p class="mt-sm">Group: <strong id="activeGroup"></strong> | Time left: <span id="activeTime"></span></p>
+            <button class="btn btn-primary mt-sm" onclick="window.location.href='/editor.html'">Resume Contest</button>
+        </div>
+
+        <!-- Contest Cards -->
+        <h2>Start a New Contest</h2>
+        <div class="contest-grid mb-lg" id="contestGrid">
+            <div class="contest-card" id="cardEasy">
+                <h3 style="color:var(--color-success)">Easy</h3>
+                <p class="info">3 problems &middot; 60 minutes</p>
+                <button class="btn btn-primary" onclick="startContest('A')">Start</button>
+            </div>
+            <div class="contest-card" id="cardMedium">
+                <h3 style="color:var(--color-tle)">Medium</h3>
+                <p class="info">4 problems &middot; 90 minutes</p>
+                <button class="btn btn-primary" onclick="startContest('B')">Start</button>
+            </div>
+            <div class="contest-card" id="cardHard">
+                <h3 style="color:var(--color-error)">Hard</h3>
+                <p class="info">5 problems &middot; 120 minutes</p>
+                <button class="btn btn-primary" onclick="startContest('C')">Start</button>
+            </div>
+        </div>
+
+        <!-- Browse Problems -->
+        <div class="card mb-lg">
+            <h3>Browse Problems (Practice)</h3>
+            <p class="text-muted mt-sm" id="problemCount">50 problems available</p>
+            <button class="btn btn-secondary mt-sm" onclick="window.location.href='/problems.html'">Browse</button>
+        </div>
+
+        <!-- Contest History -->
+        <h2>Contest History</h2>
+        <div class="card">
+            <div class="table-wrap">
+                <table id="historyTable">
+                    <thead>
+                        <tr><th>Date</th><th>Group</th><th>Solved</th><th>Score</th><th>Time</th></tr>
+                    </thead>
+                    <tbody id="historyBody">
+                        <tr><td colspan="5" class="text-muted text-center">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Delete Account Modal -->
+    <div class="modal-overlay" id="deleteModal">
+        <div class="modal">
+            <div id="deleteStep1">
+                <h2>Delete Account</h2>
+                <p class="text-muted mb-md">Enter your password to start deletion.</p>
+                <div class="field">
+                    <label for="deletePassword">Password</label>
+                    <input type="password" id="deletePassword">
+                </div>
+                <div class="flex gap-sm">
+                    <button class="btn btn-danger" onclick="submitDeleteRequest()">Continue</button>
+                    <button class="btn btn-secondary" onclick="closeDeleteModal()">Cancel</button>
+                </div>
+            </div>
+            <div id="deleteStep2" style="display:none">
+                <h2>Confirm Deletion</h2>
+                <p class="text-muted mb-md">Type DELETE and re-enter your password to confirm.</p>
+                <div class="field">
+                    <label for="deleteConfirmText">Type DELETE</label>
+                    <input type="text" id="deleteConfirmText">
+                </div>
+                <div class="field">
+                    <label for="deletePassword2">Password</label>
+                    <input type="password" id="deletePassword2">
+                </div>
+                <div class="flex gap-sm">
+                    <button class="btn btn-danger" onclick="submitDeleteConfirm()">Delete Forever</button>
+                    <button class="btn btn-secondary" onclick="closeDeleteModal()">Cancel</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/app.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', async function() {
+            var ok = await ensureLoggedIn();
+            if (!ok) return;
+            renderNavbar();
+            loadDashboard();
+        });
+
+        async function loadDashboard() {
+            try {
+                var profile = await fetchApi('GET', '/api/user/profile');
+                document.getElementById('welcomeUser').textContent = profile.username;
+                document.getElementById('welcomeEmail').textContent = profile.email || '';
+            } catch(e) {}
+
+            // Check active contest
+            try {
+                var status = await fetchApi('GET', '/api/contest/status');
+                if (status && status.active) {
+                    document.getElementById('activeBanner').style.display = 'block';
+                    document.getElementById('activeGroup').textContent = status.group || 'Contest';
+                    document.getElementById('activeTime').textContent = formatDuration(status.remaining_seconds || 0);
+                    // Disable start buttons
+                    var btns = document.querySelectorAll('.contest-card .btn');
+                    for (var i = 0; i < btns.length; i++) {
+                        btns[i].disabled = true;
+                        btns[i].classList.add('btn-disabled');
+                        btns[i].textContent = 'Active contest';
+                    }
+                }
+            } catch(e) {}
+
+            // Problem count
+            try {
+                var problems = await fetchApi('GET', '/api/problems');
+                if (problems && problems.count !== undefined) {
+                    document.getElementById('problemCount').textContent = problems.count + ' problems available';
+                }
+            } catch(e) {}
+
+            // History
+            try {
+                var history = await fetchApi('GET', '/api/contest/history');
+                var tbody = document.getElementById('historyBody');
+                var sessions = history.history || history.sessions || [];
+                if (sessions.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="5" class="text-muted text-center">No contests yet.</td></tr>';
+                } else {
+                    var html = '';
+                    for (var i = 0; i < sessions.length; i++) {
+                        var s = sessions[i];
+                        html += '<tr onclick="window.location.href=\'/post-contest.html?session_id=' + (s.session_id || '') + '\'">';
+                        html += '<td>' + formatDate(s.end_epoch) + '</td>';
+                        html += '<td>' + (s.group || '-') + '</td>';
+                        html += '<td>' + (s.problems_solved || 0) + '/' + (s.problem_count || 0) + '</td>';
+                        html += '<td><strong>' + (s.total_score || 0) + '</strong></td>';
+                        html += '<td>' + (s.minutes_elapsed || 0) + 'm</td>';
+                        html += '</tr>';
+                    }
+                    tbody.innerHTML = html;
+                }
+            } catch(e) {
+                document.getElementById('historyBody').innerHTML =
+                    '<tr><td colspan="5" class="text-muted text-center">No contests yet.</td></tr>';
+            }
+        }
+
+        async function startContest(group) {
+            try {
+                await fetchApi('POST', '/api/contest/start', { group: group });
+                window.location.href = '/editor.html';
+            } catch(err) {
+                if (err.error === 'already_active') {
+                    window.location.reload();
+                } else {
+                    showToast(err.message || 'Could not start contest', 'error');
+                }
+            }
+        }
+    </script>
+</body>
+</html>

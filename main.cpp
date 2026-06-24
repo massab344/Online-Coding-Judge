@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <ctime>
 #include <csignal>
+#include <cstdlib>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
